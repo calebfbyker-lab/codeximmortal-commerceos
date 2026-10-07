@@ -1,0 +1,25 @@
+# Template only. Creating resources requires separate approval and may incur costs.
+services:
+  - type: web
+    name: commerceos-prototype
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn commerceos.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: false
+    disk:
+      name: commerceos-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: COMMERCEOS_DB
+        value: /var/data/commerceos.db
+      - key: OIDC_ISSUER
+        sync: false
+      - key: OIDC_AUDIENCE
+        sync: false
+      - key: OIDC_JWKS_URL
+        sync: false
+      - key: OWNER_SUBJECT
+        sync: false
