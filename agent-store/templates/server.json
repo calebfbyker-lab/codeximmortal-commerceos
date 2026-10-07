@@ -1,0 +1,1 @@
+{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json","name":"io.github.calebfbyker-lab/commerceos-agent-store","description":"Read-only offer discovery and x402 purchase instructions","version":"0.1.0","remotes":[{"type":"streamable-http","url":"https://commerceos.example/mcp"}]}
