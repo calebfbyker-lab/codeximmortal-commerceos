@@ -1,28 +1,39 @@
-let token = ''; let state;
+let csrf='',state=null,pending=null,offset=0;
 const el=id=>document.getElementById(id);
-function message(text){el('notice').textContent=text;}
+function notice(s){el('notice').textContent=s;}
+function reset(){csrf='';state=null;pending=null;for(const id of ['summary','queue','diff','audit','configuration'])el(id).replaceChildren();}
 async function api(path,method='GET',body){
- const headers={'Authorization':'Bearer '+token};
- if(body){headers['Content-Type']='application/json';headers['X-Idempotency-Key']=crypto.randomUUID();}
- const response=await fetch('/api/admin/'+path,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
- const data=await response.json();
- if(!response.ok){if(response.status===401||response.status===403){el('private').hidden=true;}throw Error(data.detail||'Request failed');}
- return data;
+ const headers={};if(body){headers['Content-Type']='application/json';headers['X-CSRF-Token']=csrf;headers['X-Idempotency-Key']=crypto.randomUUID();}
+ const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});
+ if(r.status===401){reset();location.assign('/login');throw Error('Session expired');}
+ const data=await r.json();if(!r.ok)throw Error(data.detail||'Request failed');return data;
 }
-function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=()=>run(fn);return b;}
+async function run(fn){try{await fn();notice('Updated. Live financial execution disabled.');}catch(e){notice(e.message);}}
+function btn(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=()=>run(fn);return b;}
+function list(value){return value.split(/[,\n]/).map(x=>x.trim()).filter(Boolean);}
 async function refresh(){
- state=await api('state');el('private').hidden=false;el('state').textContent=JSON.stringify({configuration:state.configuration,audit_integrity:state.audit_integrity,live_execution:state.live_execution},null,2);
- const p=state.configuration.policy;el('policy').value=JSON.stringify({...p,expected_version:p.version,version:p.version+1},null,2);
- el('queue').replaceChildren();
+ state=await api('/api/admin/state');const p=state.configuration.policy;
+ el('summary').textContent=JSON.stringify({policy_version:p.version,simulator_frozen:state.configuration.frozen,audit_integrity:state.audit_integrity,live_execution:false},null,2);
+ el('enabled').checked=p.automation_enabled;el('cap').value=p.per_transaction_minor;el('daily').value=p.daily_minor;el('reserve').value=p.reserve_minor;
+ el('recipients').value=p.recipients.join('\n');el('assets').value=p.assets.join(',');el('chains').value=p.chains.join(',');
+ pending=null;el('save').hidden=true;el('diff').textContent='';el('queue').replaceChildren();
  for(const row of state.proposals){const div=document.createElement('div');div.className='proposal';const pre=document.createElement('pre');pre.textContent=JSON.stringify(row,null,2);div.append(pre);
- if(row.status==='pending'){div.append(button('Approve proposal only',async()=>{if(!confirm('Approve this exact proposal? No funds will be moved.'))return;await api('proposals/'+row.id+'/decision','POST',{approved:true});await refresh();}),button('Reject',async()=>{await api('proposals/'+row.id+'/decision','POST',{approved:false});await refresh();}));}el('queue').append(div);}
+ if(row.status==='pending')for(const approved of [true,false])div.append(btn(approved?'Approve, do not execute':'Reject',async()=>{if(!confirm((approved?'Approve':'Reject')+' this exact proposal?\n'+row.request))return;await api('/api/admin/proposals/'+row.id+'/decision','POST',{approved});await refresh();}));
+ el('queue').append(div);}
+ el('configuration').textContent=JSON.stringify(await api('/api/admin/setup'),null,2);
 }
-async function run(fn){try{await fn();message('Completed. Live execution remains disabled.');}catch(error){message(String(error.message));}}
-el('connect').onclick=()=>run(async()=>{token=el('token').value;el('token').value='';await refresh();});
-el('logout').onclick=()=>{token='';el('private').hidden=true;el('token').value='';el('queue').replaceChildren();el('state').textContent='';el('audit').textContent='';el('policy').value='';message('Session cleared from memory.');};
 el('refresh').onclick=()=>run(refresh);
-el('freeze').onclick=()=>run(async()=>{await api('freeze','POST',{frozen:true});await refresh();});
-el('resume').onclick=()=>run(async()=>{await api('freeze','POST',{frozen:false});await refresh();});
-el('save').onclick=()=>run(async()=>{const p=JSON.parse(el('policy').value);if(!confirm('Approve this exact policy version?'))return;await api('policy','PUT',p);await refresh();});
-el('simulate').onclick=()=>run(async()=>{await api('proposals','POST',{kind:el('kind').value,amount_minor:Number(el('amount').value),recipient:el('recipient').value,balance_minor:Number(el('balance').value),spent_minor:Number(el('spent').value),asset:'USDC',chain_id:84532});await refresh();});
-el('audit-button').onclick=()=>run(async()=>{el('audit').textContent=JSON.stringify(await api('audit'),null,2);});
+el('freeze').onclick=()=>run(async()=>{await api('/api/admin/freeze','POST',{frozen:true});await refresh();});
+el('resume').onclick=()=>run(async()=>{if(!confirm('Resume local simulator only?'))return;await api('/api/admin/freeze','POST',{frozen:false});await refresh();});
+el('policy-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const p=state.configuration.policy;
+ pending={version:p.version+1,expected_version:p.version,automation_enabled:el('enabled').checked,per_transaction_minor:Number(el('cap').value),daily_minor:Number(el('daily').value),reserve_minor:Number(el('reserve').value),recipients:list(el('recipients').value),assets:list(el('assets').value),chains:list(el('chains').value).map(Number)};
+ for(const n of [pending.per_transaction_minor,pending.daily_minor,pending.reserve_minor,...pending.chains])if(!Number.isSafeInteger(n)||n<0)throw Error('Use nonnegative safe integers');
+ if(pending.per_transaction_minor>pending.daily_minor||!pending.assets.length||!pending.chains.length)throw Error('Invalid caps or empty asset/chain scope');
+ el('diff').textContent=JSON.stringify({before:p,after:pending},null,2);el('save').hidden=false;
+ });};
+el('save').onclick=()=>run(async()=>{if(!pending||!confirm('Approve the reviewed policy version?'))return;await api('/api/admin/policy','PUT',pending);await refresh();});
+async function audit(){el('audit').textContent=JSON.stringify(await api('/api/admin/audit?limit=50&offset='+offset),null,2);}
+el('load-audit').onclick=()=>run(async()=>{offset=0;await audit();});el('next-audit').onclick=()=>run(async()=>{offset+=50;await audit();});
+el('logout').onclick=()=>run(async()=>{const r=await fetch('/auth/logout',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf}});if(!r.ok)throw Error('Logout failed');reset();location.assign('/login');});
+run(async()=>{const session=await api('/auth/me');csrf=session.csrf_token;await refresh();});
