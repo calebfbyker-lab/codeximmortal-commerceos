@@ -1,0 +1,28 @@
+name: Vendor comparison HTTP integration
+on:
+  push:
+    branches: [import/vendor-comparison-reconstructed]
+  pull_request:
+    paths:
+      - 'products/vendor_comparison/v0_1/**'
+      - '.github/workflows/vendor-comparison-http.yml'
+permissions:
+  contents: read
+jobs:
+  http-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: products/vendor_comparison/v0_1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install declared dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify dependency consistency
+        run: python -m pip check
+      - name: Run extractor and real HTTP tests
+        run: python -m unittest -v test_extractor test_http_integration
