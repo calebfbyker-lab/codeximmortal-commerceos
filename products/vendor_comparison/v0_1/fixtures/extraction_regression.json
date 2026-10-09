@@ -1,0 +1,13 @@
+[
+  {"name":"explicit_usd","content":"US$29/month, billed annually","content_type":"text/plain","expected_offers":[{"amount_decimal":"29","currency":"USD","billing_unit":"month","billing_condition":"annual_commitment"}],"release_blocking_probe":false},
+  {"name":"bare_dollar","content":"$20/month","content_type":"text/plain","expected_offers":[{"amount_decimal":"20","currency":null,"billing_unit":"month"}],"release_blocking_probe":false},
+  {"name":"html_scripts","content":"<script>USD 999/month</script><p>Contact sales</p>","content_type":"text/html","expected_offers":[],"release_blocking_probe":false},
+  {"name":"monthly_gbp","content":"GBP 12.50 per month, billed monthly","content_type":"text/plain","expected_offers":[{"amount_decimal":"12.50","currency":"GBP","billing_unit":"month","billing_condition":"monthly"}],"release_blocking_probe":false},
+  {"name":"euro_year","content":"€120/year","content_type":"text/plain","expected_offers":[{"amount_decimal":"120","currency":"EUR","billing_unit":"year"}],"release_blocking_probe":false},
+  {"name":"comma_thousands","content":"USD 1,250/year","content_type":"text/plain","expected_offers":[{"amount_decimal":"1250","currency":"USD","billing_unit":"year"}],"release_blocking_probe":false},
+  {"name":"contact_sales","content":"Contact sales","content_type":"text/plain","expected_offers":[],"release_blocking_probe":false},
+  {"name":"missing_unit","content":"USD 99","content_type":"text/plain","expected_offers":[{"amount_decimal":"99","billing_unit":null}],"release_blocking_probe":false},
+  {"name":"html_entities","content":"<p>EUR&nbsp;19/month</p>","content_type":"text/html","expected_offers":[{"amount_decimal":"19","currency":"EUR","billing_unit":"month"}],"release_blocking_probe":false},
+  {"name":"cross_offer_unit","content":"Setup USD 99; Basic EUR 19/month","content_type":"text/plain","expected_offers":[{"amount_decimal":"99","currency":"USD","billing_unit":null},{"amount_decimal":"19","currency":"EUR","billing_unit":"month"}],"release_blocking_probe":true},
+  {"name":"cross_offer_commitment","content":"Annual US$29/month billed annually; Flex EUR 19/month billed monthly","content_type":"text/plain","expected_offers":[{"amount_decimal":"29","billing_condition":"annual_commitment"},{"amount_decimal":"19","billing_condition":"monthly"}],"release_blocking_probe":true}
+]
