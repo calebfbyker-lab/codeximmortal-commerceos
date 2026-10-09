@@ -1,0 +1,16 @@
+{
+  "vendors": [
+    {
+      "vendor_id": "synthetic-alpha",
+      "source_url": "https://example.com/alpha/pricing",
+      "content_type": "text/html",
+      "content": "<p>Starter US$29/month, billed annually</p>"
+    },
+    {
+      "vendor_id": "synthetic-beta",
+      "source_url": "https://example.com/beta/pricing",
+      "content_type": "text/plain",
+      "content": "Basic EUR 19/month, billed monthly\nEnterprise: Contact sales"
+    }
+  ]
+}
