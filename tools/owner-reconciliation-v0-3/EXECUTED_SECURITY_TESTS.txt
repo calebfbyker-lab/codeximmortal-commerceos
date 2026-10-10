@@ -1,0 +1,17 @@
+test_chunked_small (test_security.SecurityTests.test_chunked_small) ... ok
+test_declared_oversize (test_security.SecurityTests.test_declared_oversize) ... ok
+test_disconnect (test_security.SecurityTests.test_disconnect) ... ok
+test_duplicate_length (test_security.SecurityTests.test_duplicate_length) ... ok
+test_error_headers (test_security.SecurityTests.test_error_headers) ... ok
+test_exact_limit (test_security.SecurityTests.test_exact_limit) ... ok
+test_get (test_security.SecurityTests.test_get) ... ok
+test_invalid_length (test_security.SecurityTests.test_invalid_length) ... ok
+test_logout_limit (test_security.SecurityTests.test_logout_limit) ... ok
+test_mismatch (test_security.SecurityTests.test_mismatch) ... ok
+test_success_headers (test_security.SecurityTests.test_success_headers) ... ok
+test_unframed_oversize (test_security.SecurityTests.test_unframed_oversize) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.016s
+
+OK

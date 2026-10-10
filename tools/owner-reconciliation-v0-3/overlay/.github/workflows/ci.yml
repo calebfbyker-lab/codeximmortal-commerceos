@@ -1,0 +1,20 @@
+name: Validate reconciled CommerceOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-owner.txt
+      - run: python scripts/run_owner_reconciliation_tests.py
+      - run: node --check admin/app.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-reconciliation-results
+          path: docs/owner-reconciliation/COMBINED_RESULTS.json

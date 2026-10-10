@@ -1,0 +1,13 @@
+test_dirty_refused (test_builder.BuilderTests.test_dirty_refused) ... ok
+test_logout (test_builder.BuilderTests.test_logout) ... ok
+test_manifest (test_builder.BuilderTests.test_manifest) ... ok
+test_middleware_and_pagination (test_builder.BuilderTests.test_middleware_and_pagination) ... ok
+test_other_changes_refused (test_builder.BuilderTests.test_other_changes_refused) ... ok
+test_package_only_descendant (test_builder.BuilderTests.test_package_only_descendant) ... ok
+test_preserves_product_contracts (test_builder.BuilderTests.test_preserves_product_contracts) ... ok
+test_source_drift_refused (test_builder.BuilderTests.test_source_drift_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.030s
+
+OK

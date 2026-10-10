@@ -1,0 +1,33 @@
+{
+  "build_version": "0.3.1-regenerated",
+  "status": "PATCH_BUILDER_NOT_APPLIED",
+  "base_main": "8f33aa23170fcd30a6a75110a1e721768530249a",
+  "owner_source": "a1e6218e81bba27c53c0741b7646c872c9b29b93",
+  "python": "3.12.8",
+  "executed": {
+    "security_tests": {
+      "passed": 12,
+      "failed": 0,
+      "exit_code": 0
+    },
+    "synthetic_builder_tests": {
+      "passed": 8,
+      "failed": 0,
+      "exit_code": 0
+    }
+  },
+  "not_executed": [
+    "Full repository application",
+    "Original core/auth suites",
+    "FastAPI and JWT regressions",
+    "Main contract suite",
+    "Vendor extractor suite",
+    "Combined CI suite",
+    "Browser, real Google login, deployment, restore"
+  ],
+  "absent_dependencies": [
+    "fastapi",
+    "PyJWT"
+  ],
+  "external_writes": false
+}
