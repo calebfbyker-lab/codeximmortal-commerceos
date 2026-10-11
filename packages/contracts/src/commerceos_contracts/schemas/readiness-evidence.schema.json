@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/readiness-evidence.schema.json",
+  "title": "ReadinessEvidence",
+  "type": "object",
+  "required": ["id", "subject", "checks", "timestamp", "signature"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "subject": {"type": "string"},
+    "checks": {"type": "array", "items": {"type": "object"}},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "signature": {"type": "string"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/entitlement.schema.json",
+  "title": "Entitlement",
+  "type": "object",
+  "required": ["id", "owner_id", "resource", "permissions", "granted_at", "expires_at"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "owner_id": {"type": "string", "format": "uuid"},
+    "resource": {"type": "string", "maxLength": 128},
+    "permissions": {"type": "array", "items": {"type": "string"}},
+    "granted_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

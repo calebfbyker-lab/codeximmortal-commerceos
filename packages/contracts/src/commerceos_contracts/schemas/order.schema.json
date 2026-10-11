@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/order.schema.json",
+  "title": "Order",
+  "type": "object",
+  "required": ["id", "offer_id", "buyer_id", "status", "amount_minor", "currency", "chain_id", "asset", "created_at"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "offer_id": {"type": "string", "format": "uuid"},
+    "buyer_id": {"type": "string", "format": "uuid"},
+    "status": {"type": "string", "enum": ["pending", "paid", "fulfilled", "refunded", "disputed", "cancelled"]},
+    "amount_minor": {"type": "integer", "minimum": 0},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "chain_id": {"type": "integer", "minimum": 1},
+    "asset": {"type": "string", "maxLength": 32},
+    "payment_proof": {"type": "object"},
+    "fulfillment": {"type": "object"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/job.schema.json",
+  "title": "Job",
+  "type": "object",
+  "required": ["id", "order_id", "agent_id", "status", "input", "created_at"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "offer_id": {"type": "string", "format": "uuid"},
+    "agent_id": {"type": "string", "format": "uuid"},
+    "status": {"type": "string", "enum": ["queued", "running", "completed", "failed", "cancelled"]},
+    "input": {"type": "object"},
+    "output": {"type": "object"},
+    "error": {"type": "string"},
+    "started_at": {"type": "string", "format": "date-time"},
+    "completed_at": {"type": "string", "format": "date-time"},
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

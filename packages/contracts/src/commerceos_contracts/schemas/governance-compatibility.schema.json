@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/governance-compatibility.schema.json",
+  "title": "GovernanceCompatibility",
+  "type": "object",
+  "required": ["version", "policy_version", "compatible", "checks"],
+  "properties": {
+    "version": {"type": "string"},
+    "policy_version": {"type": "integer"},
+    "compatible": {"type": "boolean"},
+    "checks": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": false
+}

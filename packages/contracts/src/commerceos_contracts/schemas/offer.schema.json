@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://commerceos.io/schemas/offer.schema.json",
+  "title": "Offer",
+  "type": "object",
+  "required": ["id", "merchant_id", "title", "description", "price_minor", "currency", "chain_id", "asset", "terms", "created_at"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "merchant_id": {"type": "string", "format": "uuid"},
+    "title": {"type": "string", "maxLength": 200},
+    "description": {"type": "string", "maxLength": 5000},
+    "price_minor": {"type": "integer", "minimum": 0},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "chain_id": {"type": "integer", "minimum": 1},
+    "asset": {"type": "string", "maxLength": 32},
+    "terms": {"type": "object"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

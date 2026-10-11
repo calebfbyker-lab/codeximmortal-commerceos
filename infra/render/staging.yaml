@@ -1,0 +1,45 @@
+# Staging environment for CommerceOS
+# Deploy with: render deploy --config infra/render/staging.yaml
+services:
+  - type: web
+    name: commerceos-admin-staging
+    runtime: python
+    plan: starter
+    buildCommand: pip install -e apps/admin-api[postgres]
+    startCommand: uvicorn commerceos_admin.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    branch: feat/production-hardening-01
+    envVars:
+      - key: COMMERCEOS_DB
+        value: postgresql+asyncpg://user:pass@host:5432/commerceos_staging
+        sync: false
+      - key: OIDC_ISSUER
+        sync: false
+      - key: OIDC_AUDIENCE
+        sync: false
+      - key: OIDC_JWKS_URL
+        sync: false
+      - key: OWNER_SUBJECT
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: CSRF_SECRET
+        sync: false
+  - type: web
+    name: commerceos-agentstore-staging
+    runtime: python
+    plan: starter
+    buildCommand: pip install -e apps/agentstore
+    startCommand: uvicorn agentstore.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    branch: feat/production-hardening-01
+    envVars:
+      - key: AGENTSTORE_DB
+        value: postgresql+asyncpg://user:pass@host:5432/agentstore_staging
+        sync: false
+      - key: X402_TESTNET_ENABLED
+        value: "0"
+      - key: RECEIPT_SIGNING_KEY
+        sync: false
