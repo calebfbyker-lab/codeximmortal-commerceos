@@ -1,0 +1,30 @@
+# Proposed paid resources. Do not apply without explicit cost/deployment approval.
+services:
+  - type: web
+    name: commerceos-owner-console
+    runtime: python
+    plan: starter
+    region: virginia
+    autoDeploy: false
+    buildCommand: pip install -r requirements-owner.txt && python -m unittest discover -s tests_owner -v && python -m pytest tests_owner_api -q
+    startCommand: uvicorn commerceos.api:app --host 0.0.0.0 --port $PORT --no-access-log --no-proxy-headers
+    healthCheckPath: /health
+    disk:
+      name: owner-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: COMMERCEOS_DB
+        value: /var/data/commerceos.db
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: OWNER_GOOGLE_SUB
+        sync: false
+      - key: PUBLIC_ORIGIN
+        sync: false
