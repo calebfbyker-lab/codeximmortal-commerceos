@@ -1,16 +1,54 @@
-name: Validate foundation
-on: [push, pull_request]
-permissions:
-  contents: read
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v4
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python -m pytest tests_api -q
-      - run: python -m compileall -q commerceos
+      - name: Install workspace
+        run: uv sync --all-packages --extra dev --extra postgres
+      - name: Ruff
+        run: uv run ruff check .
+      - name: Mypy
+        run: uv run mypy apps packages
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: commerceos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      COMMERCEOS_DB: postgresql://postgres:postgres@localhost:5432/commerceos_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: '3.12'
+      - name: Install workspace
+        run: uv sync --all-packages --extra dev --extra postgres
+      - name: Run Alembic migrations
+        run: uv run alembic -c apps/admin-api/alembic.ini upgrade head
+      - name: Legacy dependency-free unit tests
+        run: python -m unittest discover -s tests -v
+      - name: API tests
+        run: uv run pytest tests_api -q
+      - name: Postgres store smoke tests
+        run: uv run pytest apps/admin-api/tests -q

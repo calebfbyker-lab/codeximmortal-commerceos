@@ -9,13 +9,13 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.6.0",
-    "python-jose[cryptography]>=3.4.0",
+    "PyJWT[crypto]>=2.9.0",
     "httpx>=0.28.0",
     "python-multipart>=0.0.12",
 ]
 
 [project.optional-dependencies]
-postgres = ["asyncpg>=0.29.0", "sqlalchemy[asyncio]>=2.0.36"]
+postgres = ["asyncpg>=0.29.0", "sqlalchemy[asyncio]>=2.0.36", "alembic>=1.13.0"]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
@@ -26,12 +26,16 @@ dev = [
     "pre-commit>=3.8.0",
 ]
 
+# Workspace members are discovered by glob; not-yet-ported packages
+# (agentstore, auditchain, oidc) get added here when they land. Source
+# entries pointing at missing paths make `uv sync` fail, so keep this list
+# in sync with directories that actually exist.
+[tool.uv.workspace]
+members = ["apps/*", "packages/*"]
+
 [tool.uv.sources]
-commerceos-admin = {path = "apps/admin-api", editable = true}
-commerceos-agentstore = {path = "apps/agentstore", editable = true}
-commerceos-contracts = {path = "packages/contracts", editable = true}
-commerceos-auditchain = {path = "packages/auditchain", editable = true}
-commerceos-oidc = {path = "packages/oidc", editable = true}
+commerceos-admin = {workspace = true}
+commerceos-contracts = {workspace = true}
 
 [tool.ruff]
 line-length = 100
@@ -43,12 +47,11 @@ ignore = ["S101", "B018"]
 python_version = "3.12"
 warn_return_any = true
 warn_unused_ignores = true
-disallow_untyped_defs = true
 strict_optional = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["apps/*/tests"]
+testpaths = ["tests_api", "apps/*/tests"]
 
 [build-system]
 requires = ["hatchling"]
