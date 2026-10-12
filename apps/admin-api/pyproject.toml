@@ -1,0 +1,23 @@
+[project]
+name = "commerceos-admin"
+version = "0.2.0"
+description = "CommerceOS Admin API — owner-only admin + simulation engine"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "python-jose[cryptography]>=3.4.0",
+]
+
+[project.optional-dependencies]
+postgres = ["sqlalchemy[asyncio]>=2.0.36", "asyncpg>=0.29.0"]
+dev = ["pytest>=8.3.0", "pytest-asyncio>=0.24.0", "ruff>=0.7.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/commerceos_admin"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
