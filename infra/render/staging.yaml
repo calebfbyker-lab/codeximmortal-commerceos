@@ -5,7 +5,10 @@ services:
     name: commerceos-admin-staging
     runtime: python
     plan: starter
-    buildCommand: pip install -e apps/admin-api[postgres]
+    buildCommand: pip install -e ./apps/admin-api[postgres]
+    preDeployCommand: alembic -c apps/admin-api/alembic.ini upgrade head
+    # preDeployCommand runs once per deploy before start; the migration is one
+    # atomic transaction, so concurrent instance start never races schema DDL.
     startCommand: uvicorn commerceos_admin.api:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     autoDeploy: true

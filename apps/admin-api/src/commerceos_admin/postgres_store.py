@@ -1,24 +1,40 @@
-# Postgres Store backend for CommerceOS Admin API
-# Uses SQLAlchemy async engine + asyncpg for async Postgres operations
-# Drop-in replacement for the SQLite Store class with identical method signatures
+"""Postgres Store backend for the CommerceOS Admin API.
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy import select, delete
-from sqlalchemy.future import select as future_select
-from contextlib import asynccontextmanager
-import json
+Async SQLAlchemy 2.0 + asyncpg. Public method set mirrors the SQLite Store
+(config/configure/freeze/propose/decide/records/integrity) but every method
+is `async`; the Admin API endpoints await them.
+
+Schema is owned by Alembic (`alembic upgrade head` at deploy). No runtime
+DDL, no seeding here — migration 0001_initial seeds state('policy') and
+state('frozen') inside the migration transaction.
+"""
 import hashlib
-import time
+import json
 import os
-from .models import Base, Policy as PolicyModel
-from .policy import Policy, Action, evaluate, Decision
+import time
+from dataclasses import asdict
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from .models import AuditRow, ProposalRow, StateRow
+from .policy import Action, Decision, Policy, evaluate
 from .store import canonical
 
-DATABASE_URL = os.getenv("COMMERCEOS_DB", "postgresql+asyncpg://user:pass@localhost:5432/commerceos")
+DATABASE_URL = os.getenv(
+    "COMMERCEOS_DB",
+    "postgresql+asyncpg://postgres:postgres@localhost:5432/commerceos",
+)
+
+
+def row_to_dict(row):
+    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
 
 
 class PostgresStore:
-    """Async Postgres-backed Store. Keeps identical public API to SQLite Store."""
+    """Async Postgres-backed Store. Mirrors the SQLite Store semantics."""
+
     def __init__(self, dsn: str = DATABASE_URL):
         self.dsn = dsn
         self.engine = create_async_engine(dsn, echo=False, future=True)
@@ -26,176 +42,160 @@ class PostgresStore:
             self.engine, class_=AsyncSession, expire_on_commit=False
         )
 
-    async def _init_schema(self):
-        async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-            # Seed default policy if empty
-            existing = await conn.execute(
-                future_select(PolicyModel).where(PolicyModel.version == 1)
-            )
-            if not existing.first():
-                default = Policy()
-                await conn.add(
-                    PolicyModel(
-                        version=default.version,
-                        automation_enabled=default.automation_enabled,
-                        per_transaction_minor=default.per_transaction_minor,
-                        daily_minor=default.daily_minor,
-                        reserve_minor=default.reserve_minor,
-                        recipients=json.dumps(default.recipients),
-                        assets=json.dumps(default.assets),
-                        chains=json.dumps(default.chains),
-                    )
-                )
-                await conn.commit()
+    async def _config(self, session):
+        rows = (await session.execute(select(StateRow))).scalars().all()
+        return {r.key: json.loads(r.value) for r in rows}
 
-    async def _get_state(self, conn):
-        return {}
-
-    async def _save_state(self, conn, key, value):
-        pass
+    async def _audit(self, session, actor, event, payload):
+        last = (
+            await session.execute(select(AuditRow).order_by(AuditRow.id.desc()).limit(1))
+        ).scalar_one_or_none()
+        previous = last.digest if last else "0" * 64
+        body = canonical(
+            {"actor": actor, "event": event, "payload": payload, "timestamp": time.time()}
+        )
+        digest = hashlib.sha256((previous + body).encode()).hexdigest()
+        session.add(AuditRow(body=body, previous=previous, digest=digest))
 
     async def config(self):
         async with self.Session() as session:
-            async with session.begin():
-                result = await session.execute(
-                    future_select(PolicyModel).order_by(PolicyModel.version.desc()).limit(1)
-                )
-                row = result.scalar_one_or_none()
-                if not row:
-                    return {}
-                return {
-                    "version": row.version,
-                    "automation_enabled": row.automation_enabled,
-                    "per_transaction_minor": row.per_transaction_minor,
-                    "daily_minor": row.daily_minor,
-                    "reserve_minor": row.reserve_minor,
-                    "recipients": json.loads(row.recipients or "[]"),
-                    "assets": json.loads(row.assets or "[]"),
-                    "chains": json.loads(row.chains or "[]"),
-                }
+            return await self._config(session)
 
-    async def configure(self, actor, policy, expected_version):
+    async def configure(self, actor, policy: Policy, expected_version: int):
         policy.validate()
+        value = canonical(asdict(policy))
         async with self.Session() as session:
             async with session.begin():
-                current = await self.config()
-                if current.get("version", 0) != expected_version:
+                conf = await self._config(session)
+                if conf["policy"]["version"] != expected_version or policy.version != expected_version + 1:
                     raise ValueError("policy version conflict")
-                await session.add(
-                    PolicyModel(
-                        version=policy.version,
-                        automation_enabled=policy.automation_enabled,
-                        per_transaction_minor=policy.per_transaction_minor,
-                        daily_minor=policy.daily_minor,
-                        reserve_minor=policy.reserve_minor,
-                        recipients=json.dumps(list(policy.recipients)),
-                        assets=json.dumps(list(policy.assets)),
-                        chains=json.dumps(list(policy.chains)),
-                    )
+                stmt = (
+                    pg_insert(StateRow)
+                    .values(key="policy", value=value)
+                    .on_conflict_do_update(index_elements=["key"], set_={"value": value})
                 )
+                await session.execute(stmt)
                 await self._audit(session, actor, "policy.change", asdict(policy))
 
-    async def freeze(self, actor, frozen):
+    async def freeze(self, actor, frozen: bool):
+        value = canonical(bool(frozen))
         async with self.Session() as session:
             async with session.begin():
-                await self._audit(
-                    session, actor, "freeze", {"frozen": frozen}
+                stmt = (
+                    pg_insert(StateRow)
+                    .values(key="frozen", value=value)
+                    .on_conflict_do_update(index_elements=["key"], set_={"value": value})
                 )
+                await session.execute(stmt)
+                await self._audit(session, actor, "freeze", {"frozen": frozen})
 
-    async def propose(self, actor, idem, action, balance_minor, spent_minor):
+    async def propose(self, actor, idem, action: Action, balance_minor: int, spent_minor: int):
         if not idem or len(idem) > 128:
             raise ValueError("invalid idempotency key")
         request = canonical(
             {"action": asdict(action), "balance": balance_minor, "spent": spent_minor}
         )
-        frozen = False
-        conf = await self.config()
-        if conf.get("frozen"):
-            frozen = True
-        decision, reason = evaluate(
-            Policy(**conf), action, balance_minor=balance_minor, spent_minor=spent_minor, frozen=frozen
-        )
-        status = "pending" if decision == Decision.APPROVAL else "simulation_only" if decision == Decision.SIMULATE else "denied"
         async with self.Session() as session:
             async with session.begin():
-                proposal = {
-                    "actor": actor,
-                    "idem": idem,
-                    "request": request,
-                    "decision": decision.value,
-                    "reason": reason,
-                    "status": status,
-                    "version": policy.version,
-                    "created": time.time(),
-                }
-                await self._audit(
-                    session,
-                    actor,
-                    "proposal.create",
-                    {"request": json.loads(request), "decision": decision.value},
-                )
-                return {"id": None, "status": status, "executed": False}
-
-    async def decide(self, actor, proposal_id, approved):
-        async with self.Session() as session:
-            async with session.begin():
-                conf = await self.config()
+                conf = await self._config(session)
+                policy = Policy(**conf["policy"])
                 frozen = conf.get("frozen", False)
-                if approved and frozen:
-                    raise ValueError("frozen")
-                status = 'approved_not_executed' if approved else 'rejected'
+                decision, reason = evaluate(
+                    policy,
+                    action,
+                    balance_minor=balance_minor,
+                    spent_minor=spent_minor,
+                    frozen=frozen,
+                )
+                status = (
+                    "pending"
+                    if decision == Decision.APPROVAL
+                    else "simulation_only"
+                    if decision == Decision.SIMULATE
+                    else "denied"
+                )
+                stmt = (
+                    pg_insert(ProposalRow)
+                    .values(
+                        actor=actor,
+                        idem=idem,
+                        request=request,
+                        decision=decision.value,
+                        reason=reason,
+                        status=status,
+                        version=policy.version,
+                        created=time.time(),
+                    )
+                    .on_conflict_do_nothing(index_elements=["actor", "idem"])
+                    .returning(ProposalRow.id)
+                )
+                pid = (await session.execute(stmt)).scalar_one_or_none()
+                if pid is not None:
+                    await self._audit(
+                        session,
+                        actor,
+                        "proposal.create",
+                        {"id": pid, "request": json.loads(request), "decision": decision.value},
+                    )
+                row = (
+                    await session.execute(
+                        select(ProposalRow).where(
+                            ProposalRow.actor == actor, ProposalRow.idem == idem
+                        )
+                    )
+                ).scalar_one()
+                if row.request != request:
+                    raise ValueError("idempotency payload conflict")
+                return row_to_dict(row)
+
+    async def decide(self, actor, proposal_id: int, approved: bool):
+        async with self.Session() as session:
+            async with session.begin():
+                row = (
+                    await session.execute(
+                        select(ProposalRow)
+                        .where(ProposalRow.id == proposal_id)
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                if not row or row.status != "pending":
+                    raise ValueError("proposal not pending")
+                conf = await self._config(session)
+                if approved and (conf.get("frozen") is True or row.version != conf["policy"]["version"]):
+                    raise ValueError("frozen or obsolete proposal")
+                status = "approved_not_executed" if approved else "rejected"
+                row.status = status
                 await self._audit(
                     session,
                     actor,
                     "proposal.decision",
-                    {"id": proposal_id, "approved": approved},
+                    {"id": proposal_id, "approved": approved, "request": json.loads(row.request)},
                 )
                 return {"id": proposal_id, "status": status, "executed": False}
 
-    async def records(self, table):
-        if table not in {"proposals", "audit"}:
+    async def records(self, table: str):
+        if table == "proposals":
+            model = ProposalRow
+        elif table == "audit":
+            model = AuditRow
+        else:
             raise ValueError("invalid table")
         async with self.Session() as session:
-            result = await session.execute(
-                future_select(eval(table)) if table == "proposals" else future_select(eval("Audit"))
-            ).limit(100)
-            return [r for r in result.scalars().all()]
+            rows = (
+                await session.execute(select(model).order_by(model.id.desc()).limit(100))
+            ).scalars().all()
+            return [row_to_dict(r) for r in rows]
 
     async def integrity(self):
-        # Audit chain verification — Simplified for async; in production would walk
-        # the chain with bounded reads. Returns True if no tampering detected.
         previous = "0" * 64
         async with self.Session() as session:
-            result = await session.execute(
-                future_select("Audit").order_by("id")
-            )
-            rows = result.scalars().all()
-            for row in rows:
-                if row.previous != previous:
-                    return False
-                expected = hashlib.sha256(
-                    (previous + row.body).encode()
-                ).hexdigest()
-                if row.digest != expected:
-                    return False
-                previous = row.digest
+            rows = (
+                await session.execute(select(AuditRow).order_by(AuditRow.id))
+            ).scalars().all()
+        for row in rows:
+            if row.previous != previous:
+                return False
+            if row.digest != hashlib.sha256((previous + row.body).encode()).hexdigest():
+                return False
+            previous = row.digest
         return True
-
-    async def _audit(self, session, actor, event, payload):
-        last = await session.execute(
-            future_select("Audit").order_by("id desc").limit(1)
-        )
-        last_row = last.scalar_one_or_none()
-        previous = last_row.digest if last_row else "0" * 64
-        body = canonical(
-            {
-                "actor": actor,
-                "event": event,
-                "payload": payload,
-                "timestamp": time.time(),
-            }
-        )
-        digest = hashlib.sha256((previous + body).encode()).hexdigest()
-        # Would insert into Audit table
-        pass
