@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.sqlite*
+buyer-state.json
+*.pem
+output/

@@ -1,0 +1,7 @@
+{
+  "status": "reconstructed sandbox candidate",
+  "prior_chat_checks": ["archive integrity", "source hashes", "JSON parsing", "Python buyer syntax"],
+  "current_commit_runtime_checks": [],
+  "not_executed": ["npm install", "TypeScript compile", "Node tests", "running server", "MCP or REST buyer flow", "payment"],
+  "live_mode": false
+}
