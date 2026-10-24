@@ -1,7 +1,8 @@
 import os
+import time
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Header
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .auth import owner
@@ -9,6 +10,23 @@ from .store import Store
 from .policy import Policy, Action
 
 app = FastAPI(title='CommerceOS prototype', version='0.1.0')
+
+RATE_LIMIT_PER_MINUTE = int(os.getenv('COMMERCEOS_RATE_LIMIT', '300'))
+RATE_WINDOW_SECONDS = 60.0
+_hits: dict[str, tuple[float, int]] = {}
+
+@app.middleware('http')
+async def rate_limit(request, call_next):
+    if request.url.path != '/health':
+        client_ip = request.client.host if request.client else 'unknown'
+        now = time.monotonic()
+        window_start, count = _hits.get(client_ip, (now, 0))
+        if now - window_start >= RATE_WINDOW_SECONDS:
+            window_start, count = now, 0
+        if count >= RATE_LIMIT_PER_MINUTE:
+            return JSONResponse({'detail': 'rate limit exceeded'}, status_code=429, headers={'Retry-After': '60'})
+        _hits[client_ip] = (window_start, count + 1)
+    return await call_next(request)
 
 @app.middleware('http')
 async def headers(request, call_next):
@@ -19,8 +37,13 @@ async def headers(request, call_next):
     response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     return response
 
+_store = None
+
 def store():
-    return Store(os.getenv('COMMERCEOS_DB', './commerceos.db'))
+    global _store
+    if _store is None:
+        _store = Store(os.getenv('COMMERCEOS_DB', './commerceos.db'))
+    return _store
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
