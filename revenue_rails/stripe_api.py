@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 import stripe
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from ledger import Ledger
+from revenue_rails.ledger import Ledger
 
 stripe.api_key = os.getenv('STRIPE_SECRET_KEY', '')
 WEBHOOK_SECRET = os.getenv('STRIPE_WEBHOOK_SECRET', '')
