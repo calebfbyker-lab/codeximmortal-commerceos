@@ -13,5 +13,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m pytest tests_api -q
+      - run: python -m pytest revenue_rails/tests_pg -q
       - run: python -m compileall -q commerceos
       - run: python -m compileall -q revenue_rails

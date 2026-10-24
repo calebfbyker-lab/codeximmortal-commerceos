@@ -44,7 +44,7 @@ class Ledger:
                         amount_base, tx_hash, block_number)
                 if order_id:
                     await conn.execute(
-                        "UPDATE orders SET status='paid' WHERE id=$1 AND status <> 'paid'", order_id)
+                        "UPDATE orders SET status='paid', paid_at=now() WHERE id=$1 AND status <> 'paid'", order_id)
                 await self._post_entries(conn, payment_id, f'credit {rail} {provider_ref}',
                                          account_id, asset, amount_base)
                 result = {'result': 'credited', 'payment_id': str(payment_id)}
