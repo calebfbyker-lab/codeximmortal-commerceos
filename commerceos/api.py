@@ -1,32 +1,14 @@
 import os
-import time
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Header
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .auth import owner
 from .store import Store
 from .policy import Policy, Action
 
-app = FastAPI(title='CommerceOS prototype', version='0.1.0')
-
-RATE_LIMIT_PER_MINUTE = int(os.getenv('COMMERCEOS_RATE_LIMIT', '300'))
-RATE_WINDOW_SECONDS = 60.0
-_hits: dict[str, tuple[float, int]] = {}
-
-@app.middleware('http')
-async def rate_limit(request, call_next):
-    if request.url.path != '/health':
-        client_ip = request.client.host if request.client else 'unknown'
-        now = time.monotonic()
-        window_start, count = _hits.get(client_ip, (now, 0))
-        if now - window_start >= RATE_WINDOW_SECONDS:
-            window_start, count = now, 0
-        if count >= RATE_LIMIT_PER_MINUTE:
-            return JSONResponse({'detail': 'rate limit exceeded'}, status_code=429, headers={'Retry-After': '60'})
-        _hits[client_ip] = (window_start, count + 1)
-    return await call_next(request)
+app = FastAPI(title='CommerceOS prototype', version='0.2.0')
 
 @app.middleware('http')
 async def headers(request, call_next):
@@ -37,13 +19,8 @@ async def headers(request, call_next):
     response.headers['Content-Security-Policy'] = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     return response
 
-_store = None
-
 def store():
-    global _store
-    if _store is None:
-        _store = Store(os.getenv('COMMERCEOS_DB', './commerceos.db'))
-    return _store
+    return Store(os.getenv('COMMERCEOS_DB', './commerceos.db'))
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
@@ -54,8 +31,6 @@ class ProposalIn(Strict):
     recipient: str = Field(default='',max_length=128)
     asset: str = Field(default='USDC',max_length=32)
     chain_id: int = Field(default=84532,gt=0)
-    balance_minor: int = Field(default=0,ge=0,le=10**15)
-    spent_minor: int = Field(default=0,ge=0,le=10**15)
 
 class PolicyIn(Strict):
     version: int = Field(ge=1)
@@ -102,9 +77,8 @@ def freeze(body:FreezeIn, actor=Depends(owner), db=Depends(store)):
 
 @app.post('/api/admin/proposals')
 def propose(body:ProposalIn, x_idempotency_key:str=Header(min_length=1,max_length=128), actor=Depends(owner), db=Depends(store)):
-    data=body.model_dump(); balance=data.pop('balance_minor'); spent=data.pop('spent_minor')
     try:
-        return db.propose(actor,x_idempotency_key,Action(**data),balance,spent)
+        return db.propose(actor,x_idempotency_key,Action(**body.model_dump()))
     except ValueError as e:
         raise HTTPException(409,str(e))
 

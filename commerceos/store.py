@@ -1,6 +1,7 @@
 import sqlite3, json, hashlib, time
 from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import datetime, timezone
 from .policy import Policy, Action, evaluate, Decision
 
 SCHEMA = """
@@ -24,6 +25,15 @@ MIGRATIONS = [
              created REAL NOT NULL)""",
         """CREATE UNIQUE INDEX IF NOT EXISTS balance_events_ref
              ON balance_events(ref) WHERE ref IS NOT NULL""",
+    ]),
+    ("002_daily_spend", [
+        """CREATE TABLE IF NOT EXISTS daily_spend(
+             day TEXT NOT NULL,
+             asset TEXT NOT NULL,
+             chain_id INTEGER NOT NULL,
+             kind TEXT NOT NULL DEFAULT 'approved',
+             spent_minor INTEGER NOT NULL DEFAULT 0 CHECK(spent_minor >= 0),
+             PRIMARY KEY(day, asset, chain_id, kind))""",
     ]),
 ]
 
@@ -106,18 +116,28 @@ class Store:
             self._audit(c, source, "balance.credit", {"asset": asset, "chain_id": chain_id, "amount_minor": amount_minor, "ref": ref})
             return "credited"
 
-    def treasury(self, asset, chain_id):
-        with self.tx() as c:
-            base = c.execute("SELECT id,balance_minor FROM balance_events WHERE asset=? AND chain_id=? AND kind='attestation' ORDER BY id DESC LIMIT 1", (asset, chain_id)).fetchone()
-            if not base:
-                return None
-            delta = c.execute("SELECT COALESCE(SUM(balance_minor),0) FROM balance_events WHERE asset=? AND chain_id=? AND kind='credit' AND id>?", (asset, chain_id, base['id'])).fetchone()[0]
-            return base['balance_minor'] + delta
+    def treasury(self, asset, chain_id, c=None):
+        if c is None:
+            with self.tx() as conn:
+                return self._treasury(conn, asset, chain_id)
+        return self._treasury(c, asset, chain_id)
 
-    def propose(self, actor, idem, action, balance_minor, spent_minor):
+    def _treasury(self, c, asset, chain_id):
+        base = c.execute("SELECT id,balance_minor FROM balance_events WHERE asset=? AND chain_id=? AND kind='attestation' ORDER BY id DESC LIMIT 1", (asset, chain_id)).fetchone()
+        if not base:
+            return None
+        delta = c.execute("SELECT COALESCE(SUM(balance_minor),0) FROM balance_events WHERE asset=? AND chain_id=? AND kind='credit' AND id>?", (asset, chain_id, base['id'])).fetchone()[0]
+        return base['balance_minor'] + delta
+
+    def _spent_today(self, c, asset, chain_id):
+        day = datetime.now(timezone.utc).date().isoformat()
+        return c.execute("SELECT COALESCE(SUM(spent_minor),0) FROM daily_spend WHERE day=? AND asset=? AND chain_id=?",
+                         (day, asset, chain_id)).fetchone()[0]
+
+    def propose(self, actor, idem, action):
         if not idem or len(idem) > 128:
             raise ValueError("invalid idempotency key")
-        request = canonical({"action": asdict(action), "balance": balance_minor, "spent": spent_minor})
+        request = canonical({"action": asdict(action)})
         with self.tx() as c:
             prior = c.execute("SELECT * FROM proposals WHERE actor=? AND idem=?", (actor, idem)).fetchone()
             if prior:
@@ -126,10 +146,18 @@ class Store:
                 return dict(prior)
             conf = {r['key']: json.loads(r['value']) for r in c.execute("SELECT * FROM state")}
             policy = Policy(**conf['policy'])
-            decision, reason = evaluate(policy, action, balance_minor=balance_minor, spent_minor=spent_minor, frozen=conf['frozen'])
+            balance = self._treasury(c, action.asset, action.chain_id)
+            if balance is None:
+                decision, reason = Decision.DENY, "no server-attested balance"
+            else:
+                decision, reason = evaluate(policy, action,
+                                             balance_minor=balance,
+                                             spent_minor=self._spent_today(c, action.asset, action.chain_id),
+                                             frozen=conf['frozen'])
             status = "pending" if decision == Decision.APPROVAL else "simulation_only" if decision == Decision.SIMULATE else "denied"
-            cur = c.execute("INSERT INTO proposals(actor,idem,request,decision,reason,status,version,created) VALUES(?,?,?,?,?,?,?,?)", (actor,idem,request,decision.value,reason,status,policy.version,time.time()))
-            self._audit(c, actor, "proposal.create", {"id":cur.lastrowid,"request":json.loads(request),"decision":decision.value})
+            cur = c.execute("INSERT INTO proposals(actor,idem,request,decision,reason,status,version,created) VALUES(?,?,?,?,?,?,?,?)",
+                            (actor, idem, request, decision.value, reason, status, policy.version, time.time()))
+            self._audit(c, actor, "proposal.create", {"id": cur.lastrowid, "request": json.loads(request), "decision": decision.value, "treasury_balance": balance})
             return dict(c.execute("SELECT * FROM proposals WHERE id=?", (cur.lastrowid,)).fetchone())
 
     def decide(self, actor, proposal_id, approved):
@@ -141,9 +169,16 @@ class Store:
             if approved and (conf['frozen'] or row['version'] != conf['policy']['version']):
                 raise ValueError("frozen or obsolete proposal")
             status = 'approved_not_executed' if approved else 'rejected'
-            c.execute("UPDATE proposals SET status=? WHERE id=?", (status,proposal_id))
-            self._audit(c, actor, "proposal.decision", {"id":proposal_id,"approved":approved,"request":json.loads(row['request'])})
-            return {"id":proposal_id,"status":status,"executed":False}
+            c.execute("UPDATE proposals SET status=? WHERE id=?", (status, proposal_id))
+            if approved:
+                action = json.loads(row['request'])['action']
+                day = datetime.now(timezone.utc).date().isoformat()
+                c.execute("""INSERT INTO daily_spend(day,asset,chain_id,kind,spent_minor) VALUES(?,?,?,'approved',?)
+                             ON CONFLICT(day,asset,chain_id,kind)
+                             DO UPDATE SET spent_minor=spent_minor+excluded.spent_minor""",
+                          (day, action['asset'], action['chain_id'], action['amount_minor']))
+            self._audit(c, actor, "proposal.decision", {"id": proposal_id, "approved": approved, "request": json.loads(row['request'])})
+            return {"id": proposal_id, "status": status, "executed": False}
 
     def records(self, table):
         if table not in {'proposals','audit'}:

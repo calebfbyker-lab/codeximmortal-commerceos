@@ -6,39 +6,56 @@ Draft package implementing the `orders` / `payments` target namespaces from the 
 
 | File | Role |
 |---|---|
-| `schema.sql` | Postgres schema: accounts, orders, deposit addresses, payments, double-entry ledger, balances view, webhook dedupe, watcher checkpoints |
-| `ledger.py` | `credit_payment()` — the single idempotent credit path used by both rails, with treasury mirror; reorg reversal logic |
-| `stripe_api.py` | FastAPI app: hosted Checkout session creation + `/v1/webhooks/stripe` with raw-body signature verification |
-| `evm_watcher.py` | RPC poller: USDC ERC-20 `Transfer` logs + native ETH sends, confirmation-gated, reorg-aware |
+| `migrations/` | Versioned Postgres schema (`001_init` base, `002_offers_quotes` quote lifecycle + price history), applied transactionally via `migrations/apply.py` |
+| `ledger.py` | `credit_payment()` — single idempotent credit path for both rails, treasury mirror, reorg reversals, sets `orders.paid_at` |
+| `customer.py` | Fail-closed customer OIDC bearer verification on a separate dedicated IdP application |
+| `stripe_api.py` | Customer-authenticated checkout and quotes, offer-priced, order-bound webhook crediting |
+| `evm_watcher.py` | RPC poller: USDC Transfer logs + native ETH sends, confirmation-gated, reorg-aware |
+
+## Pricing authority
+
+Offers are the only price authority. Checkout and quote requests carry `offer_id` only; amount, account identity and order linkage are resolved server-side from the verified customer subject. One offer row per payable asset — a USD offer and a USDC offer for the same product are separate rows; amounts are never mixed across assets. Price changes are captured in `offer_price_history` by trigger; set `app.actor` in the session making catalog changes so history records the responsible principal. Retired offers stay in the table so historical orders keep their reference.
+
+## Customer identity
+
+`customer.py` mirrors the owner auth design: 503 when the customer IdP is unconfigured, 401 without or with an invalid token, verified `sub` mapped to `accounts.external_subject` (created on first checkout, race-safe upsert). Deposit-address issuance for on-chain quotes is intentionally unavailable pending custody configuration per the architecture decision record.
+
+## Idempotency model
+
+1. `UNIQUE (rail, provider_ref)` on `payments`; `credit_payment()` locks the row and returns `duplicate` without posting entries.
+2. Stripe `provider_ref` = the `payment_intent` id; on-chain = `txhash:logindex` or `txhash:native`.
+3. Webhook credits are parameterized from the stored order; Stripe event amounts are asserted against `orders.amount_base` and mismatches are skipped, never credited.
+4. Reorgs post reversal entries and mark payments `reorg_failed`; canonical-fork reappearances re-credit.
 
 ## Treasury reconciliation (commerceos mirror)
 
-`Ledger` optionally takes a `governance_db` path (the commerceos SQLite file, `COMMERCEOS_DB`). Every confirmed rail credit is mirrored into `balance_events` as a `kind='credit'` row keyed by `rail:provider_ref` (unique index), so replays cannot double-mirror. Treasury balance in commerceos = latest `attestation` + sum of credits after it (`Store.treasury(asset, chain)`); an attestation establishes the baseline, rail credits increment it. Same-host/disk only: if the rails run as a separate service from the commerceos API, move mirroring to an authenticated internal call or shared database. Reorg reversals are not auto-mirrored: surface `payments.reorg_failed` and true-up with a new owner attestation.
-
-## Idempotency model (double-spend prevention)
-
-1. `UNIQUE (rail, provider_ref)` on `payments` — Stripe retries and replayed chain transfers collide on the same row. `credit_payment()` takes a row lock (`FOR UPDATE`) and returns `duplicate` without posting entries.
-2. Stripe `provider_ref` = the `payment_intent` id, not the event id — several events can describe one payment; they must all map to one row.
-3. On-chain `provider_ref` = `txhash:logindex` (USDC) or `txhash:native` (ETH).
-4. Reorgs: checkpoint block-hash mismatch triggers reversal entries and marks payments `reorg_failed`; if the transfer reappears in the canonical fork, the same `provider_ref` re-posts the credit.
+`Ledger` optionally takes a `governance_db` path (the commerceos SQLite file, `COMMERCEOS_DB`). Every confirmed rail credit is mirrored into `balance_events` as a `kind='credit'` row keyed by `rail:provider_ref` (unique index), so replays cannot double-mirror. Treasury balance in commerceos = latest `attestation` + sum of credits after it (`Store.treasury(asset, chain)`). Same-host/disk only: if the rails run as a separate service from the commerceos API, move mirroring to an authenticated internal call or shared database. Reorg reversals are not auto-mirrored: surface `payments.reorg_failed` and true-up with a new owner attestation.
 
 ## Setup
 
 ```
-createdb revenue
-psql revenue -f schema.sql
+export REVENUE_PG_DSN=postgresql://user:pass@localhost:5432/revenue
+python -m revenue_rails.migrations.apply
 pip install -r requirements.txt
 ```
 
-`.env` (see `.env.example`): `REVENUE_PG_DSN`, `COMMERCEOS_DB`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `EVM_RPC_URLS` (JSON, e.g. `{"84532":"https://sepolia.base.org"}`), `WATCHER_CONFIRMATIONS` (default 12).
+Seed the catalog (prices are owner-approved; `app.actor` is recorded in price history):
 
-Run from the repo root (imports `commerceos.store`): `uvicorn revenue_rails.stripe_api:app --port 8000` (adjust imports accordingly) and `python -m revenue_rails.evm_watcher`.
+```
+SET app.actor = 'owner';
+INSERT INTO offers(id,name,asset,chain_id,amount_base) VALUES
+  ('vendor-comparison-report','Vendor Comparison Report','USD',0,4900),
+  ('vendor-comparison-usdc','Vendor Comparison Report (USDC)','USDC',84532,49000000);
+```
+
+`.env` (see `.env.example`): `REVENUE_PG_DSN`, `COMMERCEOS_DB`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CUSTOMER_OIDC_ISSUER`/`AUDIENCE`/`JWKS_URL`, `ONCHAIN_CHAIN_ID`, `ETH_PRICE_SOURCE`, `EVM_RPC_URLS`, `WATCHER_CONFIRMATIONS`.
+
+Run from the repo root: `uvicorn revenue_rails.stripe_api:app --port 8000` and `python -m revenue_rails.evm_watcher`.
 
 ## Security and operational rules
 
-- Deposit addresses are watch-only, derived from an HD wallet xpub. The server never holds a private key. Sweeping collected funds stays behind a separate, proposal-gated approval flow.
-- Stripe verification requires the byte-exact raw body; do not add body-parsing middleware in front of the webhook route.
-- Native USDC on Base mainnet is `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`. Bridged USDbC is a different asset — reject or track separately.
-- Amounts are integer base units per asset decimals. No floats anywhere.
-- Customer-facing routes need real authentication and offer prices resolved server-side before exposure.
-- Rollout: Stripe test mode first, then Base Sepolia (84532), then mainnet (8453) behind an explicit human approval gate.
+- Deposit addresses are watch-only, derived from an HD wallet xpub; the server never holds a private key. Sweeps stay behind a separate, proposal-gated approval flow.
+- Stripe verification requires the byte-exact raw body; no body-parsing middleware in front of the webhook route.
+- Native USDC on Base mainnet is `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`; bridged USDbC is a different asset.
+- Customer routes need per-IP rate limiting before public exposure (the current limiter covers the owner API only).
+- Rollout: Stripe test mode, then Base Sepolia (84532), then mainnet (8453) behind an explicit human approval gate.
