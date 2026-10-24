@@ -11,6 +11,7 @@ Draft package implementing the `orders` / `payments` target namespaces from the 
 | `customer.py` | Fail-closed customer OIDC bearer verification on a separate dedicated IdP application |
 | `stripe_api.py` | Customer-authenticated checkout and quotes, offer-priced, order-bound webhook crediting |
 | `evm_watcher.py` | RPC poller: USDC Transfer logs + native ETH sends, confirmation-gated, reorg-aware |
+| `tests_pg/` | Integration suite — see below |
 
 ## Pricing authority
 
@@ -19,6 +20,14 @@ Offers are the only price authority. Checkout and quote requests carry `offer_id
 ## Customer identity
 
 `customer.py` mirrors the owner auth design: 503 when the customer IdP is unconfigured, 401 without or with an invalid token, verified `sub` mapped to `accounts.external_subject` (created on first checkout, race-safe upsert). Deposit-address issuance for on-chain quotes is intentionally unavailable pending custody configuration per the architecture decision record.
+
+## Postgres integration tests
+
+`tests_pg/` contains the integration suite. `test_runner_mock.py` runs everywhere — it validates the migration runner's transactional contract (ordering, atomic ledger inserts, idempotency) against a fake connection and executes in CI. The migration and ledger tests need a live Postgres and skip when `asyncpg` is unavailable or `REVENUE_PG_DSN` is unset. Run the full suite against a disposable container from the repo root:
+
+    bash revenue_rails/tests_pg/run_pg_tests.sh
+
+Coverage: migration apply/idempotency, object inventory, the `offer_price_history` trigger, FK enforcement; `credit_payment()` idempotency + double-entry + `paid_at`; the SQLite governance mirror including duplicate-ref rejection and fail-closed `treasury()`; reorg reversal and canonical-fork re-credit.
 
 ## Idempotency model
 
