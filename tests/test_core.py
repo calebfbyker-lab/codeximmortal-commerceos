@@ -27,11 +27,13 @@ class CoreTests(unittest.TestCase):
     def test_freeze(self):
         self.assertEqual(evaluate(Policy(),Action('payout'),balance_minor=0,spent_minor=0,frozen=True)[0],Decision.DENY)
     def test_idempotency(self):
-        a=Action('payout',100,'x');one=self.db.propose('owner','key',a,200000,0)
-        self.assertEqual(one,self.db.propose('owner','key',a,200000,0))
-        with self.assertRaises(ValueError):self.db.propose('owner','key',Action('payout',101,'x'),200000,0)
+        self.db.attest('owner','USDC',84532,200000)
+        a=Action('payout',100,'x');one=self.db.propose('owner','key',a)
+        self.assertEqual(one,self.db.propose('owner','key',a))
+        with self.assertRaises(ValueError):self.db.propose('owner','key',Action('payout',101,'x'))
     def test_approval_no_execution(self):
-        p=self.db.propose('owner','k',Action('payout',100,'x'),200000,0)
+        self.db.attest('owner','USDC',84532,200000)
+        p=self.db.propose('owner','k',Action('payout',100,'x'))
         self.assertFalse(self.db.decide('owner',p['id'],True)['executed'])
         with self.assertRaises(ValueError):self.db.decide('owner',p['id'],True)
     def test_policy_conflict(self):
@@ -39,7 +41,8 @@ class CoreTests(unittest.TestCase):
         self.db.configure('owner',Policy(version=2),1)
         with self.assertRaises(ValueError):self.db.configure('owner',Policy(version=2),1)
     def test_stale_approval(self):
-        p=self.db.propose('owner','k',Action('payout',100,'x'),200000,0)
+        self.db.attest('owner','USDC',84532,200000)
+        p=self.db.propose('owner','k',Action('payout',100,'x'))
         self.db.configure('owner',Policy(version=2),1)
         with self.assertRaises(ValueError):self.db.decide('owner',p['id'],True)
     def test_audit(self):
@@ -58,4 +61,25 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.db.treasury('USD',0),5000)
         self.assertIsNone(self.db.treasury('ETH',8453))
         self.assertTrue(self.db.integrity())
+    def test_no_attestation_denied(self):
+        p=self.db.propose('owner','k',Action('treasury_sweep',1000,'x'))
+        self.assertEqual(p['status'],'denied');self.assertEqual(p['reason'],'no server-attested balance')
+    def test_server_balance_envelope(self):
+        self.db.attest('owner','USDC',84532,200000)
+        self.db.configure('owner',Policy(version=2,automation_enabled=True,recipients=('x',)),1)
+        self.assertEqual(self.db.propose('owner','k',Action('treasury_sweep',1000,'x'))['status'],'simulation_only')
+    def test_daily_cap_accrual(self):
+        self.db.attest('owner','USDC',84532,200000)
+        self.db.configure('owner',Policy(version=2,automation_enabled=True,per_transaction_minor=20000,daily_minor=25000,recipients=('x',)),1)
+        self.assertEqual(self.db.propose('owner','a',Action('treasury_sweep',20000,'x'))['status'],'simulation_only')
+        q=self.db.propose('owner','b',Action('payout',20000,'y'))
+        self.assertEqual(q['status'],'pending')
+        self.db.decide('owner',q['id'],True)
+        self.assertEqual(self.db.propose('owner','c',Action('treasury_sweep',10000,'x'))['status'],'pending')
+    def test_rail_credit_raises_balance(self):
+        self.db.attest('owner','USDC',84532,100000)
+        self.db.configure('owner',Policy(version=2,automation_enabled=True,recipients=('x',)),1)
+        self.assertEqual(self.db.propose('owner','a',Action('treasury_sweep',5000,'x'))['status'],'denied')
+        self.db.record_rail_credit('onchain','USDC',84532,50000,'onchain:tx1:0')
+        self.assertEqual(self.db.propose('owner','b',Action('treasury_sweep',5000,'x'))['status'],'simulation_only')
 if __name__=='__main__':unittest.main()

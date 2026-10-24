@@ -8,7 +8,7 @@ from .auth import owner
 from .store import Store
 from .policy import Policy, Action
 
-app = FastAPI(title='CommerceOS prototype', version='0.1.0')
+app = FastAPI(title='CommerceOS prototype', version='0.2.0')
 
 @app.middleware('http')
 async def headers(request, call_next):
@@ -31,8 +31,6 @@ class ProposalIn(Strict):
     recipient: str = Field(default='',max_length=128)
     asset: str = Field(default='USDC',max_length=32)
     chain_id: int = Field(default=84532,gt=0)
-    balance_minor: int = Field(default=0,ge=0,le=10**15)
-    spent_minor: int = Field(default=0,ge=0,le=10**15)
 
 class PolicyIn(Strict):
     version: int = Field(ge=1)
@@ -79,9 +77,8 @@ def freeze(body:FreezeIn, actor=Depends(owner), db=Depends(store)):
 
 @app.post('/api/admin/proposals')
 def propose(body:ProposalIn, x_idempotency_key:str=Header(min_length=1,max_length=128), actor=Depends(owner), db=Depends(store)):
-    data=body.model_dump(); balance=data.pop('balance_minor'); spent=data.pop('spent_minor')
     try:
-        return db.propose(actor,x_idempotency_key,Action(**data),balance,spent)
+        return db.propose(actor,x_idempotency_key,Action(**body.model_dump()))
     except ValueError as e:
         raise HTTPException(409,str(e))
 
