@@ -49,4 +49,13 @@ class CoreTests(unittest.TestCase):
     def test_distribution(self):self.assertEqual(distributable(10000,1000,2000,3000),4000)
     def test_negative(self):
         with self.assertRaises(ValueError):distributable(-1,0,0,0)
+    def test_treasury_mirror(self):
+        self.db.attest('owner','USDC',8453,100000)
+        self.assertEqual(self.db.treasury('USDC',8453),100000)
+        self.db.attest('owner','USD',0,0)
+        self.assertEqual(self.db.record_rail_credit('stripe','USD',0,5000,'stripe:pi_1'),'credited')
+        self.assertEqual(self.db.record_rail_credit('stripe','USD',0,5000,'stripe:pi_1'),'duplicate')
+        self.assertEqual(self.db.treasury('USD',0),5000)
+        self.assertIsNone(self.db.treasury('ETH',8453))
+        self.assertTrue(self.db.integrity())
 if __name__=='__main__':unittest.main()

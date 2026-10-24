@@ -9,6 +9,24 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, body TEXT NOT NULL, pre
 CREATE TABLE IF NOT EXISTS proposals(id INTEGER PRIMARY KEY, actor TEXT NOT NULL, idem TEXT NOT NULL, request TEXT NOT NULL, decision TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, created REAL NOT NULL, UNIQUE(actor,idem));
 """
 
+MIGRATIONS = [
+    ("001_treasury_authority", [
+        """CREATE TABLE IF NOT EXISTS balance_events(
+             id INTEGER PRIMARY KEY,
+             kind TEXT NOT NULL CHECK(kind IN ('attestation','credit')),
+             actor TEXT NOT NULL,
+             source TEXT NOT NULL DEFAULT 'owner_attestation',
+             asset TEXT NOT NULL,
+             chain_id INTEGER NOT NULL,
+             balance_minor INTEGER NOT NULL CHECK(balance_minor >= 0),
+             ref TEXT,
+             note TEXT NOT NULL DEFAULT '',
+             created REAL NOT NULL)""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS balance_events_ref
+             ON balance_events(ref) WHERE ref IS NOT NULL""",
+    ]),
+]
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
@@ -17,8 +35,17 @@ class Store:
         self.path = path
         with self.tx() as c:
             c.executescript(SCHEMA)
+            self._migrate(c)
             c.execute("INSERT OR IGNORE INTO state VALUES('policy',?)", (canonical(asdict(Policy())),))
             c.execute("INSERT OR IGNORE INTO state VALUES('frozen','false')")
+
+    def _migrate(self, c):
+        version = c.execute("PRAGMA user_version").fetchone()[0]
+        for i, (name, statements) in enumerate(MIGRATIONS, start=1):
+            if i > version:
+                for s in statements:
+                    c.execute(s)
+                c.execute(f"PRAGMA user_version = {i}")
 
     @contextmanager
     def tx(self):
@@ -59,6 +86,33 @@ class Store:
         with self.tx() as c:
             c.execute("UPDATE state SET value=? WHERE key='frozen'", (canonical(frozen),))
             self._audit(c, actor, "freeze", {"frozen": frozen})
+
+    def attest(self, actor, asset, chain_id, balance_minor, note=''):
+        if type(balance_minor) is not int or balance_minor < 0:
+            raise ValueError("invalid balance")
+        with self.tx() as c:
+            c.execute("INSERT INTO balance_events(kind,actor,source,asset,chain_id,balance_minor,created) VALUES('attestation',?,'owner_attestation',?,?,?,?)",
+                      (actor, asset, chain_id, balance_minor, time.time()))
+            self._audit(c, actor, "balance.attest", {"asset": asset, "chain_id": chain_id, "balance_minor": balance_minor})
+
+    def record_rail_credit(self, source, asset, chain_id, amount_minor, ref):
+        if type(amount_minor) is not int or amount_minor <= 0 or not ref:
+            raise ValueError("invalid rail credit")
+        with self.tx() as c:
+            if c.execute("SELECT 1 FROM balance_events WHERE ref=?", (ref,)).fetchone():
+                return "duplicate"
+            c.execute("INSERT INTO balance_events(kind,actor,source,asset,chain_id,balance_minor,ref,created) VALUES('credit',?,?,?,?,?,?,?)",
+                      (source, source, asset, chain_id, amount_minor, ref, time.time()))
+            self._audit(c, source, "balance.credit", {"asset": asset, "chain_id": chain_id, "amount_minor": amount_minor, "ref": ref})
+            return "credited"
+
+    def treasury(self, asset, chain_id):
+        with self.tx() as c:
+            base = c.execute("SELECT id,balance_minor FROM balance_events WHERE asset=? AND chain_id=? AND kind='attestation' ORDER BY id DESC LIMIT 1", (asset, chain_id)).fetchone()
+            if not base:
+                return None
+            delta = c.execute("SELECT COALESCE(SUM(balance_minor),0) FROM balance_events WHERE asset=? AND chain_id=? AND kind='credit' AND id>?", (asset, chain_id, base['id'])).fetchone()[0]
+            return base['balance_minor'] + delta
 
     def propose(self, actor, idem, action, balance_minor, spent_minor):
         if not idem or len(idem) > 128:
