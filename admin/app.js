@@ -24,5 +24,5 @@ el('refresh').onclick=()=>run(refresh);
 el('freeze').onclick=()=>run(async()=>{await api('freeze','POST',{frozen:true});await refresh();});
 el('resume').onclick=()=>run(async()=>{await api('freeze','POST',{frozen:false});await refresh();});
 el('save').onclick=()=>run(async()=>{const p=JSON.parse(el('policy').value);if(!confirm('Approve this exact policy version?'))return;await api('policy','PUT',p);await refresh();});
-el('simulate').onclick=()=>run(async()=>{await api('proposals','POST',{kind:el('kind').value,amount_minor:Number(el('amount').value),recipient:el('recipient').value,balance_minor:Number(el('balance').value),spent_minor:Number(el('spent').value),asset:'USDC',chain_id:84532});await refresh();});
+el('simulate').onclick=()=>run(async()=>{await api('proposals','POST',{kind:el('kind').value,amount_minor:Number(el('amount').value),recipient:el('recipient').value,asset:'USDC',chain_id:84532});await refresh();});
 el('audit-button').onclick=()=>run(async()=>{el('audit').textContent=JSON.stringify(await api('audit'),null,2);});
