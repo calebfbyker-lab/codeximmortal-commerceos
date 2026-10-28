@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/schemas/purchase.schema.json",
+  "title": "AX Purchase (Order/Receipt)",
+  "type": "object",
+  "required": ["order_id", "cart_id", "status", "total", "settled_at"],
+  "properties": {
+    "order_id": {"type": "string"},
+    "cart_id": {"type": "string"},
+    "status": {"type": "string", "enum": ["pending", "settled", "failed", "refunded", "expired"]},
+    "total": {"type": "string"},
+    "settled_at": {"type": "string", "format": "date-time"},
+    "payment": {
+      "type": "object",
+      "properties": {
+        "rail": {"type": "string", "enum": ["x402", "ap2-card"]},
+        "tx_hash": {"type": "string"},
+        "payment_intent": {"type": "string"},
+        "mandate_refs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "fulfillment": {
+      "type": "object",
+      "properties": {
+        "download_urls": {"type": "array", "items": {"type": "string", "format": "uri"}},
+        "api_keys": {"type": "array", "items": {"type": "string"}},
+        "nft_token_id": {"type": "string"},
+        "attestation_cid": {"type": "string"}
+      }
+    },
+    "audit": {
+      "type": "object",
+      "properties": {
+        "intent_mandate_id": {"type": "string"},
+        "cart_mandate_id": {"type": "string"},
+        "payment_mandate_id": {"type": "string"},
+        "signature": {"type": "string"}
+      }
+    }
+  }
+}

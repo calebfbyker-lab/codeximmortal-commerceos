@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/schemas/cart.schema.json",
+  "title": "AX Cart",
+  "type": "object",
+  "required": ["cart_id", "items", "totals", "expires_at"],
+  "properties": {
+    "cart_id": {"type": "string", "format": "uuid"},
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["product_id", "quantity", "unit_price"],
+        "properties": {
+          "product_id": {"type": "string"},
+          "variant_id": {"type": "string"},
+          "quantity": {"type": "integer", "minimum": 1},
+          "unit_price": {"type": "string"}
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["subtotal", "total", "currency"],
+      "properties": {
+        "subtotal": {"type": "string"},
+        "tax": {"type": "string"},
+        "fees": {"type": "string"},
+        "total": {"type": "string"},
+        "currency": {"type": "string"}
+      }
+    },
+    "expires_at": {"type": "string", "format": "date-time"},
+    "payment_options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rail": {"type": "string", "enum": ["x402", "ap2-card"]},
+          "asset": {"type": "string"},
+          "network": {"type": "string"}
+        }
+      }
+    }
+  }
+}

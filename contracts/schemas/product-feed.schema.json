@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/schemas/product-feed.schema.json",
+  "title": "AX Product Feed",
+  "type": "object",
+  "required": ["feed_version", "seller", "products"],
+  "properties": {
+    "feed_version": {"type": "string", "format": "date-time"},
+    "seller": {
+      "type": "object",
+      "required": ["name", "domain"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "domain": {"type": "string"},
+        "support_email": {"type": "string", "format": "email"},
+        "return_policy_url": {"type": "string", "format": "uri"},
+        "payment_methods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rail"],
+            "properties": {
+              "rail": {"type": "string", "enum": ["x402", "ap2-card"]},
+              "asset": {"type": "string"},
+              "network": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "products": {"type": "array", "items": {"$ref": "https://codeximmortal.com/contracts/schemas/product.schema.json"}}
+  }
+}

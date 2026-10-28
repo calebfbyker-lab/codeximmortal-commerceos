@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/schemas/product.schema.json",
+  "title": "AX Product",
+  "type": "object",
+  "required": ["id", "name", "description", "price", "currency", "availability", "url"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^ci-[a-z0-9-]+$"},
+    "sku": {"type": "string"},
+    "name": {"type": "string", "maxLength": 140},
+    "description": {"type": "string", "maxLength": 2000},
+    "url": {"type": "string", "format": "uri"},
+    "price": {"type": "string", "pattern": "^\\$[0-9]+(\\.[0-9]{2})?$"},
+    "currency": {"type": "string", "enum": ["USD"]},
+    "availability": {"type": "string", "enum": ["in_stock", "out_of_stock", "preorder", "limited"]},
+    "inventory": {"type": "integer", "minimum": 0},
+    "offer_expires": {"type": "string", "format": "date-time"},
+    "offer_terms": {"type": "string"},
+    "category": {"type": "string", "enum": ["doctrine-nft", "pqc-audit", "playbook-license", "mesh-access", "osint-feed", "api-credit"]},
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["variant_id", "name", "price"],
+        "properties": {
+          "variant_id": {"type": "string"},
+          "name": {"type": "string"},
+          "price": {"type": "string"},
+          "inventory": {"type": "integer"}
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "method": {"type": "string", "enum": ["download", "api-key", "nft-mint", "wallet-grant"]},
+        "instant": {"type": "boolean", "default": true},
+        "license": {"type": "string"}
+      }
+    },
+    "media": {"type": "array", "items": {"type": "string", "format": "uri"}},
+    "pqc_signature": {"type": "string", "description": "ML-DSA signature over the canonical product JSON - catalog tamper-evidence"},
+    "attestation": {"type": "string", "description": "IPFS CID of the NFT Vault ZK-proof attestation, for doctrine-nft items"},
+    "metadata": {"type": "object", "additionalProperties": true}
+  }
+}

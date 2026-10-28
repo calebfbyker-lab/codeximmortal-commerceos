@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/mandates/payment-closed.schema.json",
+  "title": "AP2 Closed Payment Mandate",
+  "type": "object",
+  "required": ["mandate_id", "type", "issuer", "subject", "issued_at", "checkout_mandate_id", "amount", "instrument", "proof"],
+  "properties": {
+    "mandate_id": {"type": "string", "format": "uuid"},
+    "type": {"const": "payment_closed"},
+    "issuer": {"type": "string", "description": "DID of the user or authorized user agent"},
+    "subject": {"type": "string", "description": "DID of the user agent"},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "checkout_mandate_id": {"type": "string", "format": "uuid"},
+    "amount": {"type": "string", "pattern": "^\\$[0-9]+(\\.[0-9]{2})?$"},
+    "instrument": {"type": "string", "description": "e.g. usdc-base, card-****4242"},
+    "settled_via": {"type": "string", "enum": ["x402", "ap2-card"]},
+    "proof": {
+      "type": "object",
+      "required": ["alg", "signature", "signing_time"],
+      "properties": {
+        "alg": {"type": "string", "enum": ["ML-DSA-65", "ES256", "Ed25519"]},
+        "signature": {"type": "string"},
+        "signing_time": {"type": "string", "format": "date-time"},
+        "revocation": {"type": "string", "format": "uri"}
+      }
+    }
+  }
+}

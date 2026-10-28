@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/mandates/payment-open.schema.json",
+  "title": "AP2 Open Payment Mandate",
+  "type": "object",
+  "required": ["mandate_id", "type", "issuer", "subject", "issued_at", "constraints", "proof"],
+  "properties": {
+    "mandate_id": {"type": "string", "format": "uuid"},
+    "type": {"const": "payment_open"},
+    "issuer": {"type": "string", "description": "DID of the user"},
+    "subject": {"type": "string", "description": "DID of the user agent"},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "constraints": {
+      "type": "object",
+      "required": ["budget_max", "allowed_instruments"],
+      "properties": {
+        "budget_max": {"type": "string", "pattern": "^\\$[0-9]+(\\.[0-9]{2})?$"},
+        "allowed_instruments": {"type": "array", "items": {"type": "string"}},
+        "velocity_limit": {
+          "type": "object",
+          "properties": {
+            "max_per_day": {"type": "integer", "minimum": 1},
+            "max_per_hour": {"type": "integer", "minimum": 1}
+          }
+        },
+        "require_rail": {"type": "string", "enum": ["x402", "ap2-card", "any"]}
+      }
+    },
+    "proof": {
+      "type": "object",
+      "required": ["alg", "signature", "signing_time"],
+      "properties": {
+        "alg": {"type": "string", "enum": ["ML-DSA-65", "ES256", "Ed25519"]},
+        "signature": {"type": "string"},
+        "signing_time": {"type": "string", "format": "date-time"},
+        "revocation": {"type": "string", "format": "uri"}
+      }
+    }
+  }
+}

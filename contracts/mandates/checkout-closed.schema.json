@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://codeximmortal.com/contracts/mandates/checkout-closed.schema.json",
+  "title": "AP2 Closed Checkout (Cart) Mandate",
+  "type": "object",
+  "required": ["mandate_id", "type", "issuer", "subject", "issued_at", "cart_ref", "cart_hash", "totals_snapshot", "items_snapshot", "proof"],
+  "properties": {
+    "mandate_id": {"type": "string", "format": "uuid"},
+    "type": {"const": "checkout_closed"},
+    "issuer": {"type": "string", "description": "DID of the user or authorized user agent (Human-Not-Present)"},
+    "subject": {"type": "string", "description": "DID of the user agent"},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "derived_from": {"type": "string", "format": "uuid", "description": "mandate_id of the open checkout mandate authorizing this closure"},
+    "cart_ref": {"type": "string", "format": "uri"},
+    "cart_hash": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "totals_snapshot": {
+      "type": "object",
+      "required": ["subtotal", "total", "currency"],
+      "properties": {
+        "subtotal": {"type": "string"},
+        "tax": {"type": "string"},
+        "fees": {"type": "string"},
+        "total": {"type": "string"},
+        "currency": {"type": "string"}
+      }
+    },
+    "items_snapshot": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["product_id", "quantity", "unit_price"],
+        "properties": {
+          "product_id": {"type": "string"},
+          "variant_id": {"type": "string"},
+          "quantity": {"type": "integer", "minimum": 1},
+          "unit_price": {"type": "string"}
+        }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "required": ["alg", "signature", "signing_time"],
+      "properties": {
+        "alg": {"type": "string", "enum": ["ML-DSA-65", "ES256", "Ed25519"]},
+        "signature": {"type": "string"},
+        "signing_time": {"type": "string", "format": "date-time"},
+        "revocation": {"type": "string", "format": "uri"}
+      }
+    }
+  }
+}
