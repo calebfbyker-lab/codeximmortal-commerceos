@@ -138,4 +138,4 @@ Tests: `python -m unittest discover -s tests -v` and `pytest tests_api -q`. CI r
 
 ## Security and license
 
-See [SECURITY.md](SECURITY.md). No LICENSE file is present, so the license is [unknown] until the owner chooses one. Public visibility grants no reuse rights.
+See [SECURITY.md](SECURITY.md). License: proprietary, source available for viewing only. See [LICENSE](LICENSE). Commercial use requires a written agreement. Contact: [unknown].
